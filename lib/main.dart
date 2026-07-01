@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'constants/app_colors.dart';
 import 'providers/expense_provider.dart';
 import 'screens/main_shell.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 初始化日期格式化的中文支持
+  await initializeDateFormatting('zh_CN', null);
 
   // 设置状态栏样式
   SystemChrome.setSystemUIOverlayStyle(
@@ -27,7 +31,7 @@ class ZhouLilvApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => ExpenseProvider()),
+        ChangeNotifierProvider(create: (_) => TransactionProvider()),
       ],
       child: MaterialApp(
         title: '周利驴记账本',
@@ -45,7 +49,6 @@ class ZhouLilvApp extends StatelessWidget {
             error: AppColors.error,
           ),
           scaffoldBackgroundColor: AppColors.background,
-          fontFamily: null, // 使用系统默认字体，后续可替换为圆体
           appBarTheme: const AppBarTheme(
             backgroundColor: Colors.transparent,
             elevation: 0,

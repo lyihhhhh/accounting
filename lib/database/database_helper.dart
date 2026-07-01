@@ -1,129 +1,177 @@
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import '../models/expense.dart';
 
-/// 数据库帮助类 — 管理 SQLite 数据库的创建、升级和访问
+/// 数据库帮助类 — JSON 文件存储（跨平台，零依赖编译）
 class DatabaseHelper {
   static final DatabaseHelper _instance = DatabaseHelper._internal();
   factory DatabaseHelper() => _instance;
   DatabaseHelper._internal();
 
-  static Database? _database;
+  List<Transaction> _cache = [];
+  bool _loaded = false;
+  int _nextId = 0;
 
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
+  Future<String> get _filePath async {
+    final dir = await getApplicationDocumentsDirectory();
+    return '${dir.path}/zhou_lilv_data.json';
   }
 
-  Future<Database> _initDatabase() async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, 'zhou_lilv_accounting.db');
-
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: _onCreate,
-    );
+  /// 初始化：从文件加载数据
+  Future<void> init() async {
+    if (_loaded) return;
+    try {
+      final file = File(await _filePath);
+      if (await file.exists()) {
+        final content = await file.readAsString();
+        final List<dynamic> jsonList = jsonDecode(content);
+        _cache = jsonList
+            .map((m) => Transaction.fromMap(Map<String, dynamic>.from(m)))
+            .toList();
+        // 计算下一个 ID
+        if (_cache.isNotEmpty) {
+          _nextId = _cache.map((t) => t.id ?? 0).reduce((a, b) => a > b ? a : b) + 1;
+        }
+      }
+    } catch (_) {
+      _cache = [];
+    }
+    _loaded = true;
   }
 
-  Future<void> _onCreate(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE expenses (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        amount REAL NOT NULL,
-        primary_category TEXT NOT NULL,
-        secondary_category TEXT NOT NULL,
-        date TEXT NOT NULL,
-        note TEXT,
-        created_at TEXT NOT NULL
-      )
-    ''');
+  /// 保存数据到文件
+  Future<void> _saveToFile() async {
+    final file = File(await _filePath);
+    final jsonList = _cache.map((t) => t.toMap()).toList();
+    await file.writeAsString(jsonEncode(jsonList));
   }
 
   // ==================== CRUD 操作 ====================
 
-  /// 插入一条支出记录
-  Future<int> insertExpense(Expense expense) async {
-    final db = await database;
-    return await db.insert('expenses', expense.toMap());
+  /// 插入一条收支记录
+  Future<int> insert(Transaction tx) async {
+    await init();
+    final newTx = tx.copyWith(id: _nextId++);
+    _cache.add(newTx);
+    await _saveToFile();
+    return newTx.id!;
   }
 
-  /// 获取所有支出记录（按日期降序）
-  Future<List<Expense>> getAllExpenses() async {
-    final db = await database;
-    final maps = await db.query('expenses', orderBy: 'date DESC, created_at DESC');
-    return maps.map((map) => Expense.fromMap(map)).toList();
+  /// 获取所有记录（按日期降序）
+  Future<List<Transaction>> getAll() async {
+    await init();
+    final list = List<Transaction>.from(_cache)
+      ..sort((a, b) {
+        final cmp = b.date.compareTo(a.date);
+        return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+      });
+    return list;
   }
 
-  /// 按月份获取支出记录
-  Future<List<Expense>> getExpensesByMonth(int year, int month) async {
-    final db = await database;
-    final startDate = '$year-${month.toString().padLeft(2, '0')}-01';
-    // 计算下个月第一天
-    final endMonth = month == 12 ? 1 : month + 1;
-    final endYear = month == 12 ? year + 1 : year;
-    final endDate = '$endYear-${endMonth.toString().padLeft(2, '0')}-01';
+  /// 按月份获取记录
+  Future<List<Transaction>> getByMonth(int year, int month) async {
+    await init();
+    final startDate = DateTime(year, month, 1);
+    final endDate = month == 12
+        ? DateTime(year + 1, 1, 1)
+        : DateTime(year, month + 1, 1);
 
-    final maps = await db.query(
-      'expenses',
-      where: 'date >= ? AND date < ?',
-      whereArgs: [startDate, endDate],
-      orderBy: 'date DESC, created_at DESC',
-    );
-    return maps.map((map) => Expense.fromMap(map)).toList();
+    final list = _cache.where((t) {
+      return !t.date.isBefore(startDate) && t.date.isBefore(endDate);
+    }).toList()
+      ..sort((a, b) {
+        final cmp = b.date.compareTo(a.date);
+        return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+      });
+    return list;
   }
 
-  /// 更新一条支出记录
-  Future<int> updateExpense(Expense expense) async {
-    final db = await database;
-    return await db.update(
-      'expenses',
-      expense.toMap(),
-      where: 'id = ?',
-      whereArgs: [expense.id],
-    );
+  /// 更新一条记录
+  Future<void> update(Transaction tx) async {
+    await init();
+    final index = _cache.indexWhere((t) => t.id == tx.id);
+    if (index >= 0) {
+      _cache[index] = tx;
+      await _saveToFile();
+    }
   }
 
-  /// 删除一条支出记录
-  Future<int> deleteExpense(int id) async {
-    final db = await database;
-    return await db.delete(
-      'expenses',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  /// 删除一条记录
+  Future<void> delete(int id) async {
+    await init();
+    _cache.removeWhere((t) => t.id == id);
+    await _saveToFile();
   }
 
   /// 获取某月总支出
-  Future<double> getMonthlyTotal(int year, int month) async {
-    final expenses = await getExpensesByMonth(year, month);
+  Future<double> getMonthlyExpense(int year, int month) async {
+    final list = await getByMonth(year, month);
     double total = 0;
-    for (final e in expenses) {
-      total += e.amount;
+    for (final tx in list) {
+      if (tx.isExpense) total += tx.amount;
     }
     return total;
   }
 
-  /// 获取某月分类汇总（用于饼图）
-  Future<Map<String, double>> getCategorySummary(int year, int month) async {
-    final expenses = await getExpensesByMonth(year, month);
+  /// 获取某月总收入
+  Future<double> getMonthlyIncome(int year, int month) async {
+    final list = await getByMonth(year, month);
+    double total = 0;
+    for (final tx in list) {
+      if (tx.isIncome) total += tx.amount;
+    }
+    return total;
+  }
+
+  /// 获取总结余（所有时间）
+  Future<double> getTotalBalance() async {
+    final list = await getAll();
+    double income = 0;
+    double expense = 0;
+    for (final tx in list) {
+      if (tx.isIncome) {
+        income += tx.amount;
+      } else {
+        expense += tx.amount;
+      }
+    }
+    return income - expense;
+  }
+
+  /// 获取某月分类汇总
+  Future<Map<String, double>> getCategorySummary(
+      int year, int month, TransactionType type) async {
+    final list = await getByMonth(year, month);
     final Map<String, double> summary = {};
-    for (final e in expenses) {
-      final current = summary[e.primaryCategory] ?? 0.0;
-      summary[e.primaryCategory] = current + e.amount;
+    for (final tx in list) {
+      if (tx.type == type) {
+        summary[tx.primaryCategory] =
+            (summary[tx.primaryCategory] ?? 0) + tx.amount;
+      }
     }
     return summary;
   }
 
-  /// 获取某月每日支出汇总（用于折线图）
-  Future<Map<int, double>> getDailySummary(int year, int month) async {
-    final expenses = await getExpensesByMonth(year, month);
+  /// 获取某月每日汇总
+  Future<Map<int, double>> getDailySummary(int year, int month,
+      {TransactionType? type}) async {
+    final list = await getByMonth(year, month);
     final Map<int, double> summary = {};
-    for (final e in expenses) {
-      final current = summary[e.date.day] ?? 0.0;
-      summary[e.date.day] = current + e.amount;
+    for (final tx in list) {
+      if (type == null || tx.type == type) {
+        final day = tx.date.day;
+        final amount = type == null ? tx.signedAmount : tx.amount;
+        summary[day] = (summary[day] ?? 0) + amount;
+      }
     }
     return summary;
+  }
+
+  /// 清空所有数据
+  Future<void> clearAll() async {
+    _cache.clear();
+    _nextId = 0;
+    await _saveToFile();
   }
 }

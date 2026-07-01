@@ -1,8 +1,9 @@
-/// 周利驴记账本 — 两级支出分类体系
+/// 周利驴记账本 — 两级收支分类体系
 class AppCategories {
   AppCategories._();
 
-  static const List<Map<String, dynamic>> categories = [
+  // ==================== 支出一级大类 ====================
+  static const List<Map<String, dynamic>> expenseCategories = [
     {
       'name': '餐饮饮食',
       'icon': '🍜',
@@ -55,24 +56,58 @@ class AppCategories {
     },
   ];
 
-  /// 获取一级分类列表
-  static List<String> getPrimaryCategories() {
-    return categories.map((c) => c['name'] as String).toList();
+  // ==================== 收入一级大类 ====================
+  static const List<Map<String, dynamic>> incomeCategories = [
+    {
+      'name': '工资收入',
+      'icon': '💼',
+      'subCategories': ['基本工资', '绩效奖金', '加班费', '年终奖', '补贴'],
+    },
+    {
+      'name': '投资收益',
+      'icon': '📈',
+      'subCategories': ['股票基金', '理财收益', '房租收入', '分红', '利息'],
+    },
+    {
+      'name': '兼职副业',
+      'icon': '💡',
+      'subCategories': ['兼职', '接单', '自媒体', '稿费', '咨询'],
+    },
+    {
+      'name': '红包礼金',
+      'icon': '🧧',
+      'subCategories': ['红包收入', '礼金', '压岁钱', '份子钱', '奖金'],
+    },
+    {
+      'name': '报销退款',
+      'icon': '💳',
+      'subCategories': ['报销', '退款', '返现', '退税'],
+    },
+    {
+      'name': '其他收入',
+      'icon': '📦',
+      'subCategories': ['其他'],
+    },
+  ];
+
+  /// 根据类型获取分类列表
+  static List<Map<String, dynamic>> getCategories(bool isExpense) {
+    return isExpense ? expenseCategories : incomeCategories;
   }
 
   /// 获取某分类的图标
-  static String getIcon(String primaryCategory) {
-    for (final c in categories) {
-      if (c['name'] == primaryCategory) {
-        return c['icon'] as String;
-      }
+  static String getIcon(String primaryCategory, bool isExpense) {
+    final cats = getCategories(isExpense);
+    for (final c in cats) {
+      if (c['name'] == primaryCategory) return c['icon'] as String;
     }
     return '📦';
   }
 
   /// 获取某一级分类的二级分类列表
-  static List<String> getSubCategories(String primaryCategory) {
-    for (final c in categories) {
+  static List<String> getSubCategories(String primaryCategory, bool isExpense) {
+    final cats = getCategories(isExpense);
+    for (final c in cats) {
       if (c['name'] == primaryCategory) {
         return (c['subCategories'] as List<dynamic>).cast<String>();
       }

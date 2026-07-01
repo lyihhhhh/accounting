@@ -5,67 +5,63 @@ import '../constants/app_colors.dart';
 class AmountKeyboard extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
+  final VoidCallback onKeyTap;
 
   const AmountKeyboard({
     super.key,
     required this.controller,
     required this.focusNode,
+    required this.onKeyTap,
   });
 
-  void _onKeyTap(String key) {
+  void _handleKey(String key) {
     final text = controller.text;
-    final selection = controller.selection;
 
     switch (key) {
       case '⌫':
-        if (text.isNotEmpty && selection.baseOffset > 0) {
-          final newText = text.substring(0, selection.baseOffset - 1) +
-              text.substring(selection.baseOffset);
+        // 退格：删除最后一个字符
+        if (text.isNotEmpty) {
+          final newText = text.substring(0, text.length - 1);
           controller.text = newText;
-          controller.selection = TextSelection.collapsed(
-            offset: selection.baseOffset - 1,
-          );
+          controller.selection = TextSelection.collapsed(offset: newText.length);
         }
         break;
       case 'C':
+        // 清空
         controller.clear();
         break;
       case '.':
-        // 不允许多个小数点
+        // 小数点
         if (!text.contains('.') && text.isNotEmpty) {
-          _insertText('.');
+          controller.text = '$text.';
+          controller.selection = TextSelection.collapsed(offset: controller.text.length);
         } else if (text.isEmpty) {
-          _insertText('0.');
+          controller.text = '0.';
+          controller.selection = TextSelection.collapsed(offset: 3);
         }
         break;
       default:
-        // 限制金额不能超过 10 位整数 + 2 位小数
-        if (text.contains('.')) {
-          final parts = text.split('.');
-          if (parts.length == 2 && parts[1].length >= 2) return;
-        }
-        if (text.replaceAll('.', '').length >= 10) return;
-        // 首字符不能是多个0
-        if (text == '0' && key != '.') {
+        // 数字键
+        if (text.isEmpty || text == '0') {
+          // 首位
           controller.text = key;
-          controller.selection = TextSelection.collapsed(offset: 1);
         } else {
-          _insertText(key);
+          // 限制长度
+          if (text.contains('.')) {
+            final parts = text.split('.');
+            if (parts.length == 2 && parts[1].length >= 2) return; // 最多2位小数
+            if (text.replaceAll('.', '').length >= 10) return;
+          } else {
+            if (text.length >= 10) return; // 最多10位整数
+          }
+          controller.text = text + key;
         }
+        controller.selection = TextSelection.collapsed(offset: controller.text.length);
         break;
     }
-  }
 
-  void _insertText(String key) {
-    final text = controller.text;
-    final selection = controller.selection;
-    final newText = text.substring(0, selection.baseOffset) +
-        key +
-        text.substring(selection.baseOffset);
-    controller.text = newText;
-    controller.selection = TextSelection.collapsed(
-      offset: selection.baseOffset + key.length,
-    );
+    // 通知父组件刷新
+    onKeyTap();
   }
 
   @override
@@ -86,9 +82,7 @@ class AmountKeyboard extends StatelessWidget {
       child: Row(
         children: keys.map((key) {
           final isLastInRow = keys.indexOf(key) == keys.length - 1;
-          final flex = (keys.length == 1) ? 1 : (isLastInRow ? 1 : 1);
           return Expanded(
-            flex: flex,
             child: Padding(
               padding: EdgeInsets.only(
                 right: keys.length == 1 ? 0 : (isLastInRow ? 0 : 8),
@@ -112,19 +106,17 @@ class AmountKeyboard extends StatelessWidget {
       elevation: 1,
       shadowColor: AppColors.primary.withValues(alpha: 0.2),
       child: InkWell(
-        onTap: () => _onKeyTap(key),
+        onTap: () => _handleKey(key),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          height: key == '0' ? 56 : 56,
+          height: 56,
           alignment: Alignment.center,
           child: Text(
             key,
             style: TextStyle(
-              fontSize: key == '0' ? 24 : 22,
+              fontSize: 22,
               fontWeight: FontWeight.w500,
-              color: isFunctionKey
-                  ? AppColors.primaryDark
-                  : AppColors.textPrimary,
+              color: isFunctionKey ? AppColors.primaryDark : AppColors.textPrimary,
             ),
           ),
         ),

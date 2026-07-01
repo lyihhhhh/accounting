@@ -8,7 +8,7 @@ import '../providers/expense_provider.dart';
 import '../widgets/amount_keyboard.dart';
 import '../widgets/category_picker.dart';
 
-/// 记账页 — 快速录入支出
+/// 记账页 — 记录支出和收入
 class AddExpenseScreen extends StatefulWidget {
   const AddExpenseScreen({super.key});
 
@@ -17,26 +17,64 @@ class AddExpenseScreen extends StatefulWidget {
 }
 
 class _AddExpenseScreenState extends State<AddExpenseScreen> {
-  final TextEditingController _amountController = TextEditingController();
+  // 支出和收入使用独立的数字输入
+  final TextEditingController _expenseAmountCtrl = TextEditingController();
+  final TextEditingController _incomeAmountCtrl = TextEditingController();
   final FocusNode _amountFocusNode = FocusNode();
   final TextEditingController _noteController = TextEditingController();
 
-  String _selectedPrimary = AppCategories.categories[0]['name'] as String;
-  String _selectedSecondary =
-      AppCategories.getSubCategories(AppCategories.categories[0]['name'] as String).first;
+  bool _isExpense = true;
+  late String _selectedPrimary;
+  late String _selectedSecondary;
   DateTime _selectedDate = DateTime.now();
   bool _isSaving = false;
 
+  TextEditingController get _amountController =>
+      _isExpense ? _expenseAmountCtrl : _incomeAmountCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final cats = AppCategories.getCategories(true);
+    _selectedPrimary = cats.first['name'] as String;
+    _selectedSecondary =
+        AppCategories.getSubCategories(_selectedPrimary, true).first;
+
+    // 监听输入变化，立即刷新 UI
+    _expenseAmountCtrl.addListener(_onAmountChanged);
+    _incomeAmountCtrl.addListener(_onAmountChanged);
+
+    // 启动时加载数据以获取余额
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<TransactionProvider>().loadAll();
+    });
+  }
+
+  void _onAmountChanged() {
+    setState(() {});
+  }
+
   @override
   void dispose() {
-    _amountController.dispose();
+    _expenseAmountCtrl.removeListener(_onAmountChanged);
+    _incomeAmountCtrl.removeListener(_onAmountChanged);
+    _expenseAmountCtrl.dispose();
+    _incomeAmountCtrl.dispose();
     _amountFocusNode.dispose();
     _noteController.dispose();
     super.dispose();
   }
 
-  Future<void> _saveExpense() async {
-    final amountText = _amountController.text.trim();
+  void _onTypeChanged(bool isExpense) {
+    if (_isExpense == isExpense) return;
+    setState(() {
+      _isExpense = isExpense;
+    });
+  }
+
+  Future<void> _save() async {
+    final ctrl = _amountController;
+    final amountText = ctrl.text.trim();
     if (amountText.isEmpty || double.tryParse(amountText) == null) {
       _showSnackBar('请输入有效的金额 💰', isError: true);
       return;
@@ -56,32 +94,35 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     setState(() => _isSaving = true);
 
     try {
-      final expense = Expense(
+      final tx = Transaction(
         amount: amount,
         primaryCategory: _selectedPrimary,
         secondaryCategory: _selectedSecondary,
+        type: _isExpense ? TransactionType.expense : TransactionType.income,
         date: _selectedDate,
-        note: _noteController.text.trim().isEmpty
-            ? null
-            : _noteController.text.trim(),
+        note:
+            _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
       );
 
-      await context.read<ExpenseProvider>().addExpense(expense);
+      await context.read<TransactionProvider>().addTransaction(tx);
 
       if (!mounted) return;
 
-      // 保存成功，重置表单
-      _amountController.clear();
+      // 清空当前输入
+      _expenseAmountCtrl.clear();
+      _incomeAmountCtrl.clear();
       _noteController.clear();
       setState(() {
         _selectedDate = DateTime.now();
         _isSaving = false;
       });
 
-      _showSnackBar('🐷 记下了！$_selectedPrimary - ¥${amount.toStringAsFixed(2)}');
+      final icon = _isExpense ? '💸' : '💰';
+      final label = _isExpense ? '支出' : '收入';
+      _showSnackBar('🐷 记下了！$icon $label $_selectedPrimary ¥${amount.toStringAsFixed(2)}');
     } catch (e) {
       setState(() => _isSaving = false);
-      _showSnackBar('保存失败，请重试 😢', isError: true);
+      _showSnackBar('保存失败: $e 😢', isError: true);
     }
   }
 
@@ -127,9 +168,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   @override
   Widget build(BuildContext context) {
     final dateStr = DateFormat('MM月dd日 EEEE', 'zh_CN').format(_selectedDate);
-    final amountText = _amountController.text.isEmpty
-        ? '0'
-        : _amountController.text;
+    final amountText = _amountController.text.isEmpty ? '0' : _amountController.text;
+    final balance = context.watch<TransactionProvider>().totalBalance;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -138,44 +178,40 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         body: SafeArea(
           child: Column(
             children: [
-              // ===== 顶栏：小猪标题 =====
-              _buildHeader(),
-
-              // ===== 金额显示区 =====
-              _buildAmountDisplay(amountText),
-
-              // ===== 分类选择区 =====
-              CategoryPicker(
-                selectedPrimary: _selectedPrimary,
-                selectedSecondary: _selectedSecondary,
-                onPrimaryChanged: (primary) {
-                  setState(() {
-                    _selectedPrimary = primary;
-                    _selectedSecondary =
-                        AppCategories.getSubCategories(primary).first;
-                  });
-                },
-                onSecondaryChanged: (sub) {
-                  setState(() => _selectedSecondary = sub);
-                },
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      _buildHeader(balance),
+                      _buildTypeToggle(),
+                      const SizedBox(height: 8),
+                      _buildAmountDisplay(amountText),
+                      CategoryPicker(
+                        selectedPrimary: _selectedPrimary,
+                        selectedSecondary: _selectedSecondary,
+                        isExpense: _isExpense,
+                        onPrimaryChanged: (primary) {
+                          setState(() => _selectedPrimary = primary);
+                          _selectedSecondary = AppCategories.getSubCategories(
+                              primary, _isExpense).first;
+                        },
+                        onSecondaryChanged: (sub) {
+                          setState(() => _selectedSecondary = sub);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      _buildDateAndNote(dateStr),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
               ),
-
-              const SizedBox(height: 12),
-
-              // ===== 日期和备注 =====
-              _buildDateAndNote(dateStr),
-
-              const Spacer(),
-
-              // ===== 金额键盘 =====
               AmountKeyboard(
                 controller: _amountController,
                 focusNode: _amountFocusNode,
+                onKeyTap: () => setState(() {}),
               ),
-
               const SizedBox(height: 8),
-
-              // ===== 保存按钮 =====
               _buildSaveButton(),
             ],
           ),
@@ -184,46 +220,110 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(double balance) {
+    final balanceStr = balance >= 0
+        ? '¥${balance.toStringAsFixed(2)}'
+        : '-¥${(-balance).toStringAsFixed(2)}';
+    final balanceColor = balance >= 0 ? AppColors.success : AppColors.error;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Row(
         children: [
           const Text('🐷', style: TextStyle(fontSize: 28)),
           const SizedBox(width: 8),
-          const Text(
-            '今天花了什么钱？',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '今天花了什么钱？',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                '结余 $balanceStr',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: balanceColor,
+                ),
+              ),
+            ],
           ),
           const Spacer(),
-          // 当前时间
           Text(
             DateFormat('HH:mm').format(DateTime.now()),
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.textHint,
-            ),
+            style: const TextStyle(fontSize: 14, color: AppColors.textHint),
           ),
         ],
       ),
     );
   }
 
+  Widget _buildTypeToggle() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.1),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Expanded(child: _buildToggleItem(false, '💸 支出')),
+            Expanded(child: _buildToggleItem(true, '💰 收入')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToggleItem(bool isIncome, String label) {
+    final selected = isIncome ? !_isExpense : _isExpense;
+    return GestureDetector(
+      onTap: () => _onTypeChanged(!isIncome),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        margin: const EdgeInsets.all(4),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? (isIncome ? AppColors.success : AppColors.primary)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+            color: selected ? Colors.white : AppColors.textHint,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAmountDisplay(String amount) {
-    // 格式化显示金额
     String displayAmount;
     try {
       final value = double.parse(amount);
       if (amount.contains('.')) {
-        displayAmount = value.toStringAsFixed(
-          amount.endsWith('.') ? 1 : amount.split('.').last.length.clamp(0, 2),
-        );
-        // 去掉末尾多余的0
-        if (displayAmount.endsWith('0') && amount.endsWith('0')) {
+        final dotIndex = amount.indexOf('.');
+        final decimals = amount.length - dotIndex - 1;
+        displayAmount = value.toStringAsFixed(decimals.clamp(0, 2));
+        if (displayAmount.endsWith('0') && amount.endsWith('0') && decimals <= 2) {
           displayAmount = displayAmount.replaceAll(RegExp(r'0+$'), '');
           if (displayAmount.endsWith('.')) {
             displayAmount = displayAmount.substring(0, displayAmount.length - 1);
@@ -236,31 +336,48 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       displayAmount = amount;
     }
 
+    final signColor = _isExpense ? AppColors.error : AppColors.success;
+    final sign = _isExpense ? '-' : '+';
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
       child: Column(
         children: [
           const Text(
             '¥',
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 18,
               color: AppColors.textSecondary,
               fontWeight: FontWeight.w300,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            displayAmount,
-            style: const TextStyle(
-              fontSize: 52,
-              fontWeight: FontWeight.w300,
-              color: AppColors.textPrimary,
-              height: 1.1,
-              letterSpacing: -2,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                sign,
+                style: TextStyle(
+                  fontSize: 36,
+                  fontWeight: FontWeight.w300,
+                  color: signColor,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                displayAmount,
+                style: const TextStyle(
+                  fontSize: 48,
+                  fontWeight: FontWeight.w300,
+                  color: AppColors.textPrimary,
+                  height: 1.1,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
         ],
       ),
@@ -272,13 +389,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          // 日期选择
           Expanded(
             flex: 3,
             child: GestureDetector(
               onTap: _selectDate,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
@@ -304,7 +421,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             ),
           ),
           const SizedBox(width: 10),
-          // 备注输入
           Expanded(
             flex: 4,
             child: TextField(
@@ -312,15 +428,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
               decoration: InputDecoration(
                 hintText: '备注（选填）',
-                hintStyle: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textHint,
-                ),
-                prefixIcon: const Text('✏️', style: TextStyle(fontSize: 14)),
-                prefixIconConstraints: const BoxConstraints(
-                  minWidth: 28,
-                  minHeight: 24,
-                ),
+                hintStyle: const TextStyle(fontSize: 13, color: AppColors.textHint),
+                prefixIcon:
+                    const Text('✏️', style: TextStyle(fontSize: 14)),
+                prefixIconConstraints:
+                    const BoxConstraints(minWidth: 28, minHeight: 24),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 10,
@@ -348,19 +460,22 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   }
 
   Widget _buildSaveButton() {
+    final label = _isExpense ? '记支出' : '记收入';
+    final color = _isExpense ? AppColors.primary : AppColors.success;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: SizedBox(
         width: double.infinity,
         height: 52,
         child: ElevatedButton(
-          onPressed: _isSaving ? null : _saveExpense,
+          onPressed: _isSaving ? null : _save,
           style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
+            backgroundColor: color,
             foregroundColor: Colors.white,
-            disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
+            disabledBackgroundColor: color.withValues(alpha: 0.6),
             elevation: 4,
-            shadowColor: AppColors.primary.withValues(alpha: 0.4),
+            shadowColor: color.withValues(alpha: 0.4),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(26),
             ),
@@ -374,14 +489,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                   ),
                 )
-              : const Row(
+              : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('🐽', style: TextStyle(fontSize: 22)),
-                    SizedBox(width: 8),
+                    const Text('🐽', style: TextStyle(fontSize: 22)),
+                    const SizedBox(width: 8),
                     Text(
-                      '记 一 笔',
-                      style: TextStyle(
+                      label,
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 4,

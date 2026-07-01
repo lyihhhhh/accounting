@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_categories.dart';
 
-/// 两级分类选择器 — 一级大类横向滑动 + 二级小类网格展示
+/// 两级分类选择器 — 支持支出和收入分类切换
 class CategoryPicker extends StatefulWidget {
   final String? selectedPrimary;
   final String? selectedSecondary;
+  final bool isExpense;
   final ValueChanged<String> onPrimaryChanged;
   final ValueChanged<String> onSecondaryChanged;
 
@@ -13,6 +14,7 @@ class CategoryPicker extends StatefulWidget {
     super.key,
     this.selectedPrimary,
     this.selectedSecondary,
+    required this.isExpense,
     required this.onPrimaryChanged,
     required this.onSecondaryChanged,
   });
@@ -23,17 +25,38 @@ class CategoryPicker extends StatefulWidget {
 
 class _CategoryPickerState extends State<CategoryPicker> {
   late String _selectedPrimary;
+  late List<Map<String, dynamic>> _categories;
 
   @override
   void initState() {
     super.initState();
-    _selectedPrimary =
-        widget.selectedPrimary ?? AppCategories.categories.first['name'] as String;
+    _categories = AppCategories.getCategories(widget.isExpense);
+    _selectedPrimary = widget.selectedPrimary ?? _categories.first['name'] as String;
+  }
+
+  @override
+  void didUpdateWidget(CategoryPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isExpense != widget.isExpense) {
+      _categories = AppCategories.getCategories(widget.isExpense);
+      final newPrimary = _categories.first['name'] as String;
+      _selectedPrimary = newPrimary;
+      // 延迟到下一帧通知父组件，避免 build 期间 setState
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onPrimaryChanged(newPrimary);
+          final subs =
+              AppCategories.getSubCategories(newPrimary, widget.isExpense);
+          widget.onSecondaryChanged(subs.first);
+        }
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final subCategories = AppCategories.getSubCategories(_selectedPrimary);
+    final subCategories =
+        AppCategories.getSubCategories(_selectedPrimary, widget.isExpense);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -45,22 +68,20 @@ class _CategoryPickerState extends State<CategoryPicker> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: AppCategories.categories.length,
+            itemCount: _categories.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, index) {
-              final cat = AppCategories.categories[index];
+              final cat = _categories[index];
               final name = cat['name'] as String;
               final icon = cat['icon'] as String;
               final isSelected = name == _selectedPrimary;
 
               return GestureDetector(
                 onTap: () {
-                  setState(() {
-                    _selectedPrimary = name;
-                  });
+                  setState(() => _selectedPrimary = name);
                   widget.onPrimaryChanged(name);
-                  // 自动选择第一个二级分类
-                  final subs = AppCategories.getSubCategories(name);
+                  final subs =
+                      AppCategories.getSubCategories(name, widget.isExpense);
                   widget.onSecondaryChanged(subs.first);
                 },
                 child: AnimatedContainer(
@@ -90,7 +111,9 @@ class _CategoryPickerState extends State<CategoryPicker> {
                           fontSize: 11,
                           fontWeight:
                               isSelected ? FontWeight.bold : FontWeight.normal,
-                          color: isSelected ? Colors.white : AppColors.textSecondary,
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.textSecondary,
                         ),
                       ),
                     ],
@@ -115,21 +138,18 @@ class _CategoryPickerState extends State<CategoryPicker> {
                 onTap: () => widget.onSecondaryChanged(sub),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? AppColors.primary
-                        : AppColors.cream,
+                    color: isSelected ? AppColors.primary : AppColors.cream,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     sub,
                     style: TextStyle(
                       fontSize: 13,
-                      color: isSelected ? Colors.white : AppColors.textPrimary,
+                      color:
+                          isSelected ? Colors.white : AppColors.textPrimary,
                       fontWeight:
                           isSelected ? FontWeight.w600 : FontWeight.normal,
                     ),

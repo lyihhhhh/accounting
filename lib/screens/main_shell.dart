@@ -16,6 +16,9 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
 
+  static const _icons = ['📝', '📋', '📊', '👤'];
+  static const _labels = ['记账', '账单', '统计', '我的'];
+
   final List<Widget> _pages = const [
     AddExpenseScreen(),
     BillListScreen(),
@@ -45,12 +48,9 @@ class _MainShellState extends State<MainShell> {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildNavItem(0, '📝', '记账'),
-                _buildNavItem(1, '📋', '账单'),
-                _buildNavItem(2, '📊', '统计'),
-                _buildNavItem(3, '👤', '我的'),
+                for (int i = 0; i < 4; i++)
+                  Expanded(child: _buildNavItem(i, _icons[i], _labels[i])),
               ],
             ),
           ),
@@ -67,7 +67,7 @@ class _MainShellState extends State<MainShell> {
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         decoration: BoxDecoration(
           color: isSelected
               ? AppColors.primary.withValues(alpha: 0.12)
@@ -79,9 +79,7 @@ class _MainShellState extends State<MainShell> {
           children: [
             Text(
               icon,
-              style: TextStyle(
-                fontSize: isSelected ? 26 : 24,
-              ),
+              style: const TextStyle(fontSize: 22),
             ),
             const SizedBox(height: 2),
             Text(
