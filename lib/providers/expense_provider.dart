@@ -19,13 +19,10 @@ class TransactionProvider extends ChangeNotifier {
 
   /// 添加一笔收支记录
   Future<int> addTransaction(Transaction tx) async {
-    _isLoading = true;
-    notifyListeners();
-
     final id = await _db.insert(tx);
+    // 添加到内存列表最前面
+    _transactions.insert(0, tx.copyWith(id: id));
     await _loadBalance();
-
-    _isLoading = false;
     notifyListeners();
     return id;
   }

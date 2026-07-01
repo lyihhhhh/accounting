@@ -49,6 +49,7 @@ class ZhouLilvApp extends StatelessWidget {
             error: AppColors.error,
           ),
           scaffoldBackgroundColor: AppColors.background,
+          fontFamily: 'SimSun',
           appBarTheme: const AppBarTheme(
             backgroundColor: Colors.transparent,
             elevation: 0,
