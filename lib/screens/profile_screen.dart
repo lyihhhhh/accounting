@@ -60,7 +60,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       // 保存到下载目录
       final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/周利驴记账本_导出.csv');
+      final file = File('${dir.path}/记账本_导出.csv');
       // 使用 UTF-8 BOM 确保 Excel 正确识别中文
       await file.writeAsBytes(utf8.encode('﻿${buffer.toString()}'));
       final path = file.path;
@@ -120,7 +120,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _showAbout() {
     showAboutDialog(
       context: context,
-      applicationName: '周利驴记账本',
+      applicationName: '记账本',
       applicationVersion: 'v1.0.0',
       applicationIcon: const Text('🐖', style: TextStyle(fontSize: 48)),
       children: [
@@ -157,7 +157,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               // Logo + 名称
               const Text('🐖', style: TextStyle(fontSize: 64)),
               const SizedBox(height: 8),
-              const Text('周利驴记账本',
+              const Text('记账本',
                   style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
@@ -196,7 +196,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onTap: _exportCSV),
               _buildMenuItem('🗑️', '清除所有数据', '不可恢复，请谨慎操作',
                   onTap: _clearAllData, isDestructive: true),
-              _buildMenuItem('ℹ️', '关于应用', '周利驴记账本 v1.0.0',
+              _buildMenuItem('ℹ️', '关于应用', '记账本 v1.0.0',
                   onTap: _showAbout),
 
               const SizedBox(height: 40),

@@ -1,4 +1,4 @@
-/// 周利驴记账本 — 两级收支分类体系
+/// 记账本 — 两级收支分类体系
 class AppCategories {
   AppCategories._();
 

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 周利驴记账本 — 暖色调色彩系统
+/// 记账本 — 暖色调色彩系统
 class AppColors {
   AppColors._();
 

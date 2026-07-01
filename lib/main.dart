@@ -23,7 +23,7 @@ void main() async {
   runApp(const ZhouLilvApp());
 }
 
-/// 周利驴记账本 App 根组件
+/// 记账本 App 根组件
 class ZhouLilvApp extends StatelessWidget {
   const ZhouLilvApp({super.key});
 
@@ -34,7 +34,7 @@ class ZhouLilvApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => TransactionProvider()),
       ],
       child: MaterialApp(
-        title: '周利驴记账本',
+        title: '记账本',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
